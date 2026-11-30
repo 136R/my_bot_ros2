@@ -1,0 +1,9 @@
+image: my_world_40_keepout.pgm
+mode: trinary
+resolution: 0.05
+width: 79
+height: 79
+origin: [-1.97, -1.97, 0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.25

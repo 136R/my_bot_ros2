@@ -1,0 +1,332 @@
+# 全局: SmacPlanner2D (nav2_smac_planner/SmacPlanner2D)
+# 局部: NeuPAN (nav2_core::Controller 插件, neupan_cpp_ros::NeuPANController)
+
+bt_navigator:
+  ros__parameters:
+    use_sim_time: True
+    global_frame: map
+    robot_base_frame: base_footprint
+    odom_topic: /odometry/filtered
+    bt_loop_duration: 20
+    default_server_timeout: 20
+
+    # 全局规划器更新频率 与 行为恢复
+    default_nav_to_pose_bt_xml: $(find-pkg-share my_bot_nav)/config/common/bt/navigate_to_pose_replan_on_invalid_5hz.xml
+
+    wait_for_service_timeout: 1000
+    plugin_lib_names:
+      - nav2_compute_path_to_pose_action_bt_node
+      - nav2_compute_path_through_poses_action_bt_node
+      - nav2_smooth_path_action_bt_node
+      - nav2_follow_path_action_bt_node
+      - nav2_spin_action_bt_node
+      - nav2_wait_action_bt_node
+      - nav2_assisted_teleop_action_bt_node
+      - nav2_back_up_action_bt_node
+      - nav2_drive_on_heading_bt_node
+      - nav2_clear_costmap_service_bt_node
+      - nav2_is_stuck_condition_bt_node
+      - nav2_goal_reached_condition_bt_node
+      - nav2_goal_updated_condition_bt_node
+      - nav2_globally_updated_goal_condition_bt_node
+      - nav2_is_path_valid_condition_bt_node
+      - nav2_initial_pose_received_condition_bt_node
+      - nav2_reinitialize_global_localization_service_bt_node
+      - nav2_rate_controller_bt_node
+      - nav2_distance_controller_bt_node
+      - nav2_speed_controller_bt_node
+      - nav2_truncate_path_action_bt_node
+      - nav2_truncate_path_local_action_bt_node
+      - nav2_goal_updater_node_bt_node
+      - nav2_recovery_node_bt_node
+      - nav2_pipeline_sequence_bt_node
+      - nav2_round_robin_node_bt_node
+      - nav2_transform_available_condition_bt_node
+      - nav2_time_expired_condition_bt_node
+      - nav2_path_expiring_timer_condition
+      - nav2_distance_traveled_condition_bt_node
+      - nav2_single_trigger_bt_node
+      - nav2_goal_updated_controller_bt_node
+      - nav2_is_battery_low_condition_bt_node
+      - nav2_navigate_through_poses_action_bt_node
+      - nav2_navigate_to_pose_action_bt_node
+      - nav2_remove_passed_goals_action_bt_node
+      - nav2_planner_selector_bt_node
+      - nav2_controller_selector_bt_node
+      - nav2_goal_checker_selector_bt_node
+      - nav2_controller_cancel_bt_node
+      - nav2_path_longer_on_approach_bt_node
+      - nav2_wait_cancel_bt_node
+      - nav2_spin_cancel_bt_node
+      - nav2_back_up_cancel_bt_node
+      - nav2_assisted_teleop_cancel_bt_node
+      - nav2_drive_on_heading_cancel_bt_node
+      - nav2_is_battery_charging_condition_bt_node
+
+bt_navigator_navigate_through_poses_rclcpp_node:
+  ros__parameters:
+    use_sim_time: True
+
+bt_navigator_navigate_to_pose_rclcpp_node:
+  ros__parameters:
+    use_sim_time: True
+
+controller_server:
+  ros__parameters:
+    use_sim_time: True
+    controller_frequency: 20.0
+    min_x_velocity_threshold: 0.001
+    min_y_velocity_threshold: 0.001
+    min_theta_velocity_threshold: 0.001
+    failure_tolerance: 0.3
+    progress_checker_plugin: "progress_checker"
+    goal_checker_plugins: ["general_goal_checker"]
+    controller_plugins: ["FollowPath"]
+    current_goal_checker: "general_goal_checker"
+
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      required_movement_radius: 0.1
+      movement_time_allowance: 8.0    # 停住 8s 判无进度失败（配合 BT number_of_retries 封顶恢复时长）
+    general_goal_checker:
+      stateful: True
+      plugin: "nav2_controller::SimpleGoalChecker"
+      xy_goal_tolerance: 0.05
+      yaw_goal_tolerance: 6.28       # 不约束 yaw (差速 line 跟踪不保证终点朝向)
+
+    # ────────────────────── RotationShim(先转) + NeuPAN(追踪+避障) ──────────────────────
+    # NeuPAN 是纯 MPC，每步同时求解 v/w，朝向偏差大时只会"边走边转"成一条甩头弧线，
+    # 没有离散的"先原地转向对齐再走"这一档——这不是调参能改的，是 MPC 架构本身决定的。
+    # 用 Nav2 官方 RotationShimController 包一层：新路径下发时若朝向偏差超过阈值，
+    # shim 自己原地转对齐，对齐后把控制权交还给 NeuPAN 继续追踪+避障；路径中途的转弯
+    # 仍由 NeuPAN 平滑处理成弧线，不会逐个拐点都停下来转（不影响它在动态办公室世界里的避障能力）。
+    FollowPath:
+      plugin: "nav2_rotation_shim_controller::RotationShimController"
+      primary_controller: "neupan_cpp_ros::NeuPANController"
+      angular_dist_threshold: 1.047      # 超过此偏差才原地转，小偏差仍交给 NeuPAN 用弧线自然纠正
+      forward_sampling_distance: 0.2     # 沿路径前探 m 取参考点算"该往哪转"，而非只看第一个点
+      rotate_to_heading_angular_vel: 1.6 # 原地转的角速度(rad/s)；相对 NeuPAN 避障时的瞬时急转更保守
+      max_angular_accel: 6.0             # 对齐 velocity_smoother 的 max_accel/max_decel theta，避免被削波变卡顿
+      simulate_ahead_time: 0.0           # 0 = 关掉 shim 的原地转碰撞预测：窄走廊里车头朝墙时它会提前拦下、交给 NeuPAN 后死锁（2026-10-21 诊断）
+      rotate_to_goal_heading: false      # 终点朝向不约束，沿用 yaw_goal_tolerance: 6.28 的既有设定
+
+      # —— 以下为 primary_controller(NeuPAN) 自身参数，与 shim 参数平铺在同一 FollowPath 命名空间 ——
+      config_package: "my_bot_nav"                             # 相对路径按此包 share 解析
+      config_file: "config/sim/neupan_sim.yaml"               # NeuPAN 规划器调参 (与模型几何一致)
+      dune_checkpoint: "config/common/neupan/diff_mybot.bin"  # 用户自训模型
+      map_frame: "map"
+      base_frame: "base_footprint"
+      include_initial_path_direction: false   # 参考朝向由路径点梯度推断
+      cost_threshold: 254                      # >= 此代价的栅格视为障碍 (LETHAL=254, INSCRIBED=253)
+      obstacle_stride: 1                       # 栅格抽稀步长 (1=全取)。2 只取四分之一的格子，一格厚的墙面可能整条看不见
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      update_frequency: 20.0
+      publish_frequency: 1.0
+      global_frame: odom
+      robot_base_frame: base_footprint
+      use_sim_time: True
+      rolling_window: true
+      width: 3
+      height: 3
+      resolution: 0.025                 # NeuPAN 拿致命格中心当障碍点，格子越粗位置误差越大（5cm 格最多 3.5cm）
+
+
+      footprint: "[[0.083, 0.0669], [0.0496, 0.1246], [0.0404, 0.13], [-0.0818, 0.13], [-0.1422, 0.0952], [-0.177, 0.0348], [-0.177, -0.0348], [-0.1422, -0.0952], [-0.0818, -0.13], [0.0404, -0.13], [0.0496, -0.1246], [0.083, -0.0669]]"
+
+      # keepout_filter 进局部图：大片禁行区会让致命格超过 dune_max_num 被均匀抽点，仿真 7400 格仍不贴墙（2026-10-22 仿真实测）
+      plugins: ["obstacle_layer", "keepout_filter", "inflation_layer"]
+      keepout_filter:
+        plugin: "nav2_costmap_2d::KeepoutFilter"
+        enabled: True
+        filter_info_topic: "/costmap_filter_info"
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        cost_scaling_factor: 6.0
+        inflation_radius: 0.17
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        footprint_clearing_enabled: False
+        observation_sources: scan
+        scan:
+          topic: /scan_filtered
+          max_obstacle_height: 2.0
+          clearing: True
+          marking: True
+          data_type: "LaserScan"
+          # 雷达链断流
+          expected_update_rate: 2.5
+          # ⚠️ 必须 true。laser_filters 把超量程点替换成 +inf，默认 false 会整条丢弃
+          # inf 射线，而清除障碍靠射线穿过格子 → 障碍标了永远清不掉。
+          inf_is_valid: true
+          # 不随雷达量程放大：本层被 3×3 窗口卡在 1.5m 半径，2.5 已经超出窗口了。
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 2.5
+          obstacle_min_range: 0.1
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: True
+      always_send_full_costmap: True
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      update_frequency: 5.0
+      publish_frequency: 10.0           # 必须高于 update_frequency，相等时会隔一次才发（path_center_check 读的就是发布的这份）
+      global_frame: map
+      robot_base_frame: base_footprint
+      use_sim_time: True
+
+      footprint: "[[0.083, 0.0669], [0.0496, 0.1246], [0.0404, 0.13], [-0.0818, 0.13], [-0.1422, 0.0952], [-0.177, 0.0348], [-0.177, -0.0348], [-0.1422, -0.0952], [-0.0818, -0.13], [0.0404, -0.13], [0.0496, -0.1246], [0.083, -0.0669]]"
+      footprint_padding: 0.065           # 内切半径 0.083→0.143：路线离细墙墙头远一点，NeuPAN 边走边转时车尾不扫墙头（0.05 时 0.133，会蹭）
+
+      resolution: 0.05
+      track_unknown_space: true
+      plugins: ["static_layer", "obstacle_layer", "keepout_filter", "inflation_layer"]
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: True
+        observation_sources: scan
+        scan:
+          topic: /scan_filtered
+          max_obstacle_height: 2.0
+          clearing: True
+          marking: True
+          data_type: "LaserScan"
+          inf_is_valid: true
+          raytrace_max_range: 8.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 7.0
+          obstacle_min_range: 0.1
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: True
+      keepout_filter:
+        plugin: "nav2_costmap_2d::KeepoutFilter"
+        enabled: True
+        filter_info_topic: "/costmap_filter_info"
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        cost_scaling_factor: 10.0        # 和半径配套：半径处代价降到 ~20，没有"断崖"，路线才居中（2026-10-22 记录）
+        inflation_radius: 0.40
+      always_send_full_costmap: True
+
+# Keepout 禁行区滤波信息服务（随 keepout.launch.py 启动）
+costmap_filter_info_server:
+  ros__parameters:
+    use_sim_time: True
+    type: 0                                  # 0 = keepout/preferred-lane 滤波
+    filter_info_topic: "/costmap_filter_info"
+    mask_topic: "/keepout_filter_mask"
+    base: 0.0
+    multiplier: 1.0
+
+map_server:
+  ros__parameters:
+    use_sim_time: True
+    yaml_filename: ""
+
+map_saver:
+  ros__parameters:
+    use_sim_time: True
+    save_map_timeout: 5.0
+    free_thresh_default: 0.25
+    occupied_thresh_default: 0.65
+    map_subscribe_transient_local: True
+
+planner_server:
+  ros__parameters:
+    expected_planner_frequency: 1.0
+    use_sim_time: True
+    planner_plugins: ["GridBased"]
+    # 插件名保持 "GridBased" 不变——BT 里 ComputePathToPose 的 planner_id="GridBased" 才对得上
+    GridBased:
+      # 外壳包住 SmacPlanner2D：新路线明显更好才换，空旷处等价路线不被 4 s 强制重规划来回换
+      plugin: "my_bot_nav::StickyPlanner"
+      primary_planner: "nav2_smac_planner/SmacPlanner2D"
+      switch_min_gain: 0.2              # 新路线分数（步长×(1+cost_travel_multiplier×代价/252) 累加）比旧路线剩余少这么多才换；仿真实测等价路线分差 ≤0.08、障碍挪开后近路省 ≥0.45（2026-10-22）
+      max_deviation: 0.3                # 车离旧路线超过此距离(m)直接用新路线
+      # —— 以下为 primary_planner(SmacPlanner2D) 自身参数，与外壳参数平铺在同一 GridBased 命名空间 ——
+      tolerance: 0.15
+      downsample_costmap: false         # 不降采样 costmap（分辨率已 0.05，够用）
+      downsampling_factor: 1
+      allow_unknown: true               # 允许穿未知区域（track_unknown_space=true，避免局部无解）
+      max_iterations: 1000000           # 搜索迭代上限（放大防大地图早退）
+      max_on_approach_iterations: 1000  # 接近目标后允许的额外迭代
+      max_planning_time: 1.0            # 单次规划超时(s)
+      cost_travel_multiplier: 2.5       # 通过代价权重：越大越偏好远离障碍的低代价栅格（离障余量↑）
+      use_final_approach_orientation: false
+      smoother:                         # SmacPlanner2D 自带的路径平滑。现在是唯一的平滑环节
+        max_iterations: 1000
+        w_smooth: 0.1                   # 平滑项权重（越大越平滑，可能偏离原路径）；>0.6 平滑器失控
+        w_data: 0.5                     # 贴合原始路径权重
+        tolerance: 1.0e-10
+
+smoother_server:
+  ros__parameters:
+    use_sim_time: True
+    smoother_plugins: ["simple_smoother"]
+    simple_smoother:
+      plugin: "nav2_smoother::SimpleSmoother"
+      tolerance: 1.0e-10
+      max_its: 1000
+      do_refinement: True
+
+behavior_server:
+  ros__parameters:
+    costmap_topic: local_costmap/costmap_raw
+    footprint_topic: local_costmap/published_footprint
+    cycle_frequency: 10.0
+    behavior_plugins: ["spin", "backup", "drive_on_heading", "assisted_teleop", "wait"]
+    spin:
+      plugin: "nav2_behaviors/Spin"
+    backup:
+      plugin: "nav2_behaviors/BackUp"
+    drive_on_heading:
+      plugin: "nav2_behaviors/DriveOnHeading"
+    wait:
+      plugin: "nav2_behaviors/Wait"
+    assisted_teleop:
+      plugin: "nav2_behaviors/AssistedTeleop"
+    global_frame: odom
+    robot_base_frame: base_footprint
+    transform_tolerance: 0.1
+    use_sim_time: True
+    simulate_ahead_time: 2.0
+    max_rotational_vel: 1.0
+    min_rotational_vel: 0.35
+    rotational_acc_lim: 2.4
+
+robot_state_publisher:
+  ros__parameters:
+    use_sim_time: True
+
+waypoint_follower:
+  ros__parameters:
+    use_sim_time: True
+    loop_rate: 20
+    stop_on_failure: false
+    waypoint_task_executor_plugin: "wait_at_waypoint"
+    wait_at_waypoint:
+      plugin: "nav2_waypoint_follower::WaitAtWaypoint"
+      enabled: True
+      waypoint_pause_duration: 200
+
+velocity_smoother:
+  ros__parameters:
+    use_sim_time: True
+    smoothing_frequency: 50.0
+    scale_velocities: False
+    feedback: "OPEN_LOOP"
+    max_velocity: [0.45, 0.0, 3.2]
+    min_velocity: [-0.45, 0.0, -3.2]
+    max_accel: [1.6, 0.0, 6.0]
+    max_decel: [-1.6, 0.0, -6.0]
+    odom_topic: "/odometry/filtered"
+    odom_duration: 0.1
+    deadband_velocity: [0.0, 0.0, 0.0]
+    velocity_timeout: 1.0

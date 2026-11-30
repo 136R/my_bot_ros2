@@ -1,0 +1,20 @@
+# /scan 运动去畸变（scan_deskew_node）。开关：robot_bringup.launch.py 的 scan_deskew:=true/false
+# 每束真实采样时刻 t_i = stamp + time_offset + (M-1-i)·time_increment（reverse_order=true）
+# 数值来源：实机标定，2026-10-20 两次采集 倒序 +30 / +34 ms → 取 0.032。
+# ⚠ 换雷达 / scan_mode / angle_compensate、或驱动时间戳逻辑变了，必须重新标定：
+#   录 /scan + /tf + /tf_static（停—转—停—直行交替）→ 离线拟合时间偏移
+scan_deskew:
+  ros__parameters:
+    fixed_frame: odom        # 插值用的固定系（EKF 发的 odom，偏航来自 IMU）
+    time_offset: 0.032       # 本帧最早一束相对 header.stamp 的时刻（s）
+    reverse_order: true      # 驱动倒序写 ranges：序号越大越早测到
+    tf_wait: 0.1             # 等最晚一束时刻的 TF 最多多久（s），等不到就原样转发
+    # 倾斜丢帧（过门槛）：roll/pitch 减去平地偏差后任一超阈值，到恢复后 tilt_hold_s 内的帧整帧丢弃。
+    # 数值来源：2026-10-27 实机 bag bump_tilt_1027_0953（2.5cm 门槛 0.4m/s 过 6 次 + 起停 + 原地转）离线回放：
+    #   平地起停/原地转偏差 ≤1.3°、无假点；偏差 ≥2.5° 起出现打地假点，过坎峰值 9~10°
+    #   阈值 1.5~3.0° 漏检相同，取 2.5 给地面不平留余量；落地后无残余颠簸，hold 0.1 即无漏检
+    # ⚠ 改 tilt_* 后最长连续丢帧会变，nav2_params_hw_neupan_smac2d.yaml 的 expected_update_rate 必须盖住它
+    tilt_threshold_deg: 2.5  # 倾角阈值（°）
+    tilt_hold_s: 0.2         # 倾角回到阈值内后继续丢帧的时长（s）
+    roll_offset_deg: -1.4    # 平地静止时 IMU 读到的 roll（°），实测 -1.0~-1.9 随地面位置变
+    pitch_offset_deg: 0.4    # 平地静止时 IMU 读到的 pitch（°），实测 0.2~0.6

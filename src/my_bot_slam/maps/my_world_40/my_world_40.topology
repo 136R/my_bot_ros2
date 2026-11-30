@@ -1,0 +1,11 @@
+{
+  "map_name": "my_world_40",
+  "map_property": {
+    "support_controllers": [],
+    "support_goal_checkers": [
+      "general_goal_checker"
+    ]
+  },
+  "points": [],
+  "routes": []
+}

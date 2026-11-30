@@ -1,0 +1,21 @@
+# 安装前把下面 User= 和 ExecStart= 里的 YOUR_USER / 工作空间路径改成自己的
+# 安装：sudo cp robot.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable robot
+[Unit]
+Description=my_bot autostart (bringup + localization + task + app backend)
+Wants=NetworkManager.service
+After=NetworkManager.service
+
+[Service]
+Type=simple
+User=YOUR_USER
+ExecStart=/bin/bash /home/YOUR_USER/my_bot_ws/src/my_bot_hw/autostart/robot_autostart.sh
+# EKF 用 chrt -f 40 启动；服务不读 limits.conf，实时优先级权限要在这里给
+LimitRTPRIO=99
+# SIGINT 只发给脚本，由脚本转给各 launch；20 秒后残留进程整组强杀，不留孤儿
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStopSec=20
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,48 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 100
+
+    diff_cont:
+      type: diff_drive_controller/DiffDriveController
+
+    joint_broad:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+diff_cont:
+  ros__parameters:
+
+    publish_rate: 100.0
+    velocity_rolling_window_size: 3
+
+    base_frame_id: base_footprint
+
+    left_wheel_names: ['left_wheel_joint']
+    right_wheel_names: ['right_wheel_joint']
+    # 与 my_bot_hw/config/hw_controllers.yaml 保持一致（2026-08 实测几何）
+    wheel_separation: 0.192
+    wheel_radius: 0.035
+
+    use_stamped_vel: false
+
+    enable_odom_tf: false
+
+    linear:
+      x:
+        has_velocity_limits: true
+        max_velocity: 0.45
+        min_velocity: -0.45
+        has_acceleration_limits: true
+        max_acceleration: 1.0
+        has_jerk_limits: false
+
+    angular:
+      z:
+        has_velocity_limits: true
+        max_velocity: 1.8
+        min_velocity: -1.8
+        has_acceleration_limits: true
+        max_acceleration: 6.0
+        has_jerk_limits: false
+
+# joint_broad:
+#   ros__parameters:
