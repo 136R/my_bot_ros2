@@ -8,18 +8,18 @@
 # 标【neupan_cpp 未读取】者：已核对源码，该 C++ 版不解析，改之无效。
 # =============================================================================
 
-receding: 6            # MPC 后退时域步数。调大→看得更远、轨迹更平滑但计算量↑；调小→算得快、反应快但短视（作者列为提速可调项）
+receding: 4            # MPC 后退时域步数。调大→看得更远、轨迹更平滑但计算量↑；调小→算得快、反应快但短视（作者列为提速可调项）
 step_time: 0.25
-ref_speed: 0.45         # 参考(期望)速度(m/s)，受 max_speed 上限约束。调大→跑更快但避障余量小；调小→更稳更慢
-collision_threshold: 0.001 # 碰撞检测阈值(m)：最近障碍距离低于它即触发硬急停(零速)。调大→更早急停更安全、窄处易停死；调小→敢靠近但撞险↑
-                           # 必须 > 0：负值/0 会被 NeuPANPlanner::validate() 拒绝，加载即抛异常（停车条件退化为"外形已重叠"，不可恢复）
+ref_speed: 0.45          # 参考(期望)速度(m/s)，受 max_speed 上限约束。调大→跑更快但避障余量小；调小→更稳更慢
+collision_threshold: -1 # 碰撞检测阈值(m)：最近障碍距离低于它即触发硬急停(零速)。调大→更早急停更安全、窄处易停死；调小→敢靠近但撞险↑
+                           # backoff.enabled: false 时可设 ≤ 0（如 -1）= 关掉急停；backoff 开着时必须 > 0，否则 validated() 加载即抛异常（退避永远触发不了）
                            # 关掉 backoff 后这是 controller 层唯一的急停判据；真正的避障余量在 adjust.d_min/d_max 与 costmap 的 inflation_radius
 device: 'cpu'           # 【neupan_cpp 未读取】C++ 版无 PyTorch，改之无效 
 time_print: False       # 【neupan_cpp 未读取】仅上游 Python 版用于打印规划耗时，改之无效
 
 robot:
   kinematics: 'diff'    # 运动学模型；neupan_cpp 仅支持 'diff'
-  max_speed: [0.45, 1.6]  # [线速度, 角速度] 上限，约束实际输出。调大→机动性强但更险；调小→更稳
+  max_speed: [0.45, 1.6]   # [线速度, 角速度] 上限，约束实际输出。调大→机动性强但更险；调小→更稳
   max_acce: [1.2, 1.2]
   # 车体用裸车身外廓 10 边形（base 系、逆时针），与 my_bot_hw/config/laser_filters.yaml 的 body_polygon_filter 同一份。
   # 原 22×22 矩形的四角比圆盘车身胖 3cm（原地转扫过半径 0.19 vs 0.16），40cm 口子前会算成"转不开"而停住。
@@ -29,7 +29,7 @@ robot:
 ipath:
   curve_style: 'line'   # 参考路径插值方式；neupan_cpp 仅支持 'line'（Python 版另支持 dubins/reeds）
   loop: False
-  arrive_threshold: 0.05
+  arrive_threshold: 0.03
   close_threshold: 0.05
   ind_range: 10
   arrive_index_threshold: 1
@@ -44,8 +44,8 @@ pan:
   iter_threshold: 0.1   # 判定迭代收敛的阈值，改进量低于它即停。调大→更早停更快但精度差；调小→迭代更充分但更慢（提速可调项）
 
 adjust:                 # ← 作者：调参主要在本段
-  q_s: [2.5, 2.5, 0.4]  # 状态(x,y,θ)跟踪权重（代价含 2·qs²）。作者：值越大→越贴合初始路径；调小→允许偏离、给避障让路
-  p_u: 1.5              # 速度跟踪权重（代价含 2·p_u²）。调大→更贴 ref_speed；调小→允许变速以避障
+  q_s: [1.5, 1.5, 0.6]  # 状态(x,y,θ)跟踪权重（代价含 2·qs²）。作者：值越大→越贴合初始路径；调小→允许偏离、给避障让路
+  p_u: 2.5              # 速度跟踪权重（代价含 2·p_u²）。调大→更贴 ref_speed；调小→允许变速以避障
   eta: 10.0             # 安全距离奖励增益（目标含 -eta·d，鼓励远离障碍）。调大→更保守绕行、离障更远；调小→允许贴近、路径更短
   d_max: 0.08          # 距离变量上界（硬约束, m）。调大→规划灵活度↑；调小→强制在更小距离范围内
   d_min: 0.03           # 距离变量下界（硬约束, m）。调大→强制离障更远更安全、窄处易不可行；调小→敢更近

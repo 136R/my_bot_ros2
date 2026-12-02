@@ -251,7 +251,7 @@ planner_server:
       switch_min_gain: 0.2              # 新路线分数（步长×(1+cost_travel_multiplier×代价/252) 累加）比旧路线剩余少这么多才换；仿真实测等价路线分差 ≤0.08、障碍挪开后近路省 ≥0.45（2026-10-22）
       max_deviation: 0.3                # 车离旧路线超过此距离(m)直接用新路线
       # —— 以下为 primary_planner(SmacPlanner2D) 自身参数，与外壳参数平铺在同一 GridBased 命名空间 ——
-      tolerance: 0.15
+      tolerance: 0.25
       downsample_costmap: false         # 不降采样 costmap（分辨率已 0.05，够用）
       downsampling_factor: 1
       allow_unknown: true               # 允许穿未知区域（track_unknown_space=true，避免局部无解）
