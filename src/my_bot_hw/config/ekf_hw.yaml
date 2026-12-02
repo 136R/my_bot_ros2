@@ -9,7 +9,7 @@ ekf_filter_node:
     base_link_frame: base_footprint
     world_frame: odom
     publish_tf: true         # EKF publishes odom→base_footprint TF (diff_cont has enable_odom_tf: false)
-    print_diagnostics: false
+    print_diagnostics: true
 
     # Source 1: wheel encoder odometry via diff_drive_controller
     # Only use vx (linear velocity) — let IMU handle heading
