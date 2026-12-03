@@ -2,6 +2,8 @@
 
 基于 ROS 2 Humble 的室内差速移动机器人软件栈，涵盖建图、定位、导航与任务调度。
 
+![定点召唤演示：手机 App 选点，机器人前往、到点等待后自动返航](docs/media/demo_summon.gif)
+
 - 计算平台：Orange Pi 5 Pro（RK3588）
 - 底层控制：STM32F303，负责电机闭环与 IMU 采集，经 UART 与上位机通信
 - 激光雷达：思岚 C1
